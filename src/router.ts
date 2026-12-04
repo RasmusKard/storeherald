@@ -70,7 +70,7 @@ export function createRouter(cfg: Pick<Config, 'routes' | 'targets'>) {
     return outcome;
   }
 
-  return { deliver };
+  return { deliver, deliverOne };
 }
 
 export type Router = ReturnType<typeof createRouter>;

@@ -9,7 +9,6 @@ cache="$root/node_modules/.cache/verify-poll-delivery"
 jar="$cache/tla2tools-1.7.4.jar"
 sha=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
 
-# What each config gives: "holds", or the rule a known finding breaks (see SKILL.md).
 expected() {
   case "$1" in
     NoOverlap | Overlap | NoDuplicate) echo holds ;;

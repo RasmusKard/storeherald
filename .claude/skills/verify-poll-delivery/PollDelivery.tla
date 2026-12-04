@@ -28,7 +28,6 @@ Moves == {<<"absent", "inReview">>, <<"inReview", "approved">>, <<"inReview", "r
 
 Entry == [Releases -> States]
 NoState == [t \in Tracks |-> None]
-\* A message, by its id: the release and the state it reports.
 Msg == Releases \X States
 NoneSent == [t \in Tracks |-> {}]
 
@@ -112,7 +111,6 @@ StateLoadFails(r) ==
 
 \* pollEach: `await p.poll(state[p.id])` = listReleases, then playDiff against the loaded state.
 \* playDiff: no message on the first poll (prev undefined), nor for a state equal to prev's, nor for a state without an event.
-\* pollEach then drops the messages the entry's `#sent` key lists.
 PlayListed(r) ==
   /\ pc[r] = "poll"
   /\ idx[r] <= NTracks
@@ -133,12 +131,10 @@ PlayListFails(r) ==
   /\ idx' = [idx EXCEPT ![r] = idx[r] + 1]
   /\ UNCHANGED <<google, kv, kvSent, pc, read, readSent, kept, keptSent, polled, msgs, ghosts>>
 
-\* router.ts deliver: each message, one at a time, through deliverOne, which gives one of
+\* pollEach sends each message, one at a time, through router.ts deliverOne, which gives one of
 \*   "reached": some target got it ('ok'),
 \*   "retry":   no target got it and one failed transiently ('retry'),
 \*   "dropped": no target got it and none would on a resend: no route, 4xx, render error ('ok').
-\* pollEach calls deliver once per message. When none was 'retry', it saves `next` and clears the entry's
-\* `#sent` key. Otherwise it keeps the loaded entry and adds the messages that were not 'retry' to `#sent`.
 \* One step: the awaits between messages touch no state that another run reads.
 Delivered(r) ==
   /\ pc[r] = "deliver"

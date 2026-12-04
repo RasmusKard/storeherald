@@ -58,7 +58,7 @@ Move it forward only after you have read the covered code at the new commit, con
 | `src/sources/play.ts` `playDiff`: baseline, `prev[key] === state`, `EVENTS` and `PUBLISHED` | `PlayListed`, `Eventful` |
 | `src/router.ts` `deliver`, `deliverOne`: the `'ok'` or `'retry'` outcome of each message | `Delivered`: each message reached a target, needs a retry, or was given up on |
 
-Each step in the model is one stretch of code between two `await`s, because another cron run can interleave at every `await`. The one exception is `Delivered`, which covers every `router.deliver` call of one entry: its awaits between messages touch nothing that another run reads.
+Each step in the model is one stretch of code between two `await`s, because another cron run can interleave at every `await`. The one exception is `Delivered`, which covers every `router.deliverOne` call of one entry: its awaits between messages touch nothing that another run reads.
 
 When your change touches covered code:
 

@@ -13,7 +13,7 @@ const stored = (state: string) => JSON.stringify({ 'com.acme.myapp/production': 
 const play = async (url: string) =>
   Response.json(url.includes('oauth2') ? { access_token: 't', expires_in: 3600 }
     : { releases: [{ releaseName: '57', releaseLifecycleState: 'RELEASE_LIFECYCLE_STATE_PUBLISHED', activeArtifacts: [{ versionCode: '57' }] }] });
-const router = (outcome: Outcome, sent: string[] = []) => ({ deliver: async (msgs: { type: string }[]) => (sent.push(...msgs.map((m) => m.type)), outcome) });
+const router = (outcome: Outcome, sent: string[] = []) => ({ deliverOne: async (m: { type: string }) => (sent.push(m.type), outcome) });
 
 void test('poll: a state change is delivered and the new state saved', async (t) => {
   t.mock.method(globalThis, 'fetch', play);
@@ -83,7 +83,7 @@ void test('vitals: the first poll is a baseline, then new anomalies and issues n
   t.mock.method(globalThis, 'fetch', async (url: string) =>
     Response.json(url.includes('oauth2') ? { access_token: 't', expires_in: 3600 } : url.includes('anomalies') ? { anomalies: [anomaly] } : { errorIssues: [issue] }));
   const sent: { title: string }[] = [];
-  const router = { deliver: async (msgs: { title: string }[]) => (sent.push(...msgs), 'ok' as const) };
+  const router = { deliverOne: async (m: { title: string }) => (sent.push(m), 'ok' as const) };
   const kv = new Map<string, string>();
   const store = { get: async (k: string) => kv.get(k) ?? null, put: async (k: string, v: string) => void kv.set(k, v) };
   const vcfg = { ...cfg, apps: new Map([[app.id, vitalsApp]]) };

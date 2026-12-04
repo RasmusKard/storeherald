@@ -2,7 +2,7 @@ import { sign, timingSafeEqual } from 'node:crypto';
 import type { AppConfig } from '../config.ts';
 import { errText, log } from '../log.ts';
 import type { Message, Severity } from '../message.ts';
-import type { Outcome, Router } from '../router.ts';
+import type { Router } from '../router.ts';
 
 /** Constant-time string compare. timingSafeEqual throws on a byte-length mismatch (non-ASCII headers), so compare buffers. */
 export function safeEq(a: string, b: string): boolean {
@@ -46,7 +46,7 @@ interface Poll<S> {
  * messages needs a resend. Until then the next run polls the old entry again and sends only the messages that still
  * need it. Skips the run when the state can't be loaded.
  */
-export async function pollEach<S>(store: StateStore, key: string, router: Router, polls: Poll<S>[]) {
+export async function pollEach<S>(store: StateStore, key: string, router: Pick<Router, 'deliverOne'>, polls: Poll<S>[]) {
   let raw: string | null;
   try {
     raw = await store.get(key);
@@ -69,10 +69,8 @@ export async function pollEach<S>(store: StateStore, key: string, router: Router
     try {
       const { next, messages } = await p.poll(prev);
       const fresh = messages.filter((m) => !sent.includes(m.id));
-      // One at a time, so the ones a target got are known even when another needs a resend.
-      const outcomes: Outcome[] = [];
-      for (const m of fresh) outcomes.push(await router.deliver([m]));
-      const settled = fresh.filter((_, i) => outcomes[i] === 'ok').map((m) => m.id);
+      const settled: string[] = [];
+      for (const m of fresh) if ((await router.deliverOne(m)) === 'ok') settled.push(m.id);
       if (settled.length === fresh.length) {
         kept[p.id] = next;
         delete kept[sentKey(p.id)];
@@ -86,7 +84,6 @@ export async function pollEach<S>(store: StateStore, key: string, router: Router
   if (json !== (raw ?? '{}')) await store.put(key, json).catch((err) => log('error', 'could not save poller state', { key, err: String(err) }));
 }
 
-// Beside an entry while its change is only partly delivered: the ids of its messages that need no resend.
 const sentKey = (id: string) => `${id}#sent`;
 
 /** A store review. Its severity follows the rating, so a route's `minSeverity: warning` keeps 1 and 2 stars only. */

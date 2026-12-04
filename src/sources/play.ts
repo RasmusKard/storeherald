@@ -87,7 +87,7 @@ async function listReleases(api: PlayApi, pkg: string, track: string): Promise<P
  * One poll of every track, and of vitals and reviews for the apps that ask for them. A change no target got
  * isn't saved, so the next run sends it again.
  */
-export async function pollPlay(cfg: Pick<Config, 'playApi' | 'apps'>, router: Router, store: StateStore | undefined) {
+export async function pollPlay(cfg: Pick<Config, 'playApi' | 'apps'>, router: Pick<Router, 'deliverOne'>, store: StateStore | undefined) {
   const api = cfg.playApi;
   const apps = [...cfg.apps.values()].filter((a) => a.play);
   if (!api || !apps.length) return;
