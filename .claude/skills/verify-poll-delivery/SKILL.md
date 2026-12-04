@@ -27,8 +27,8 @@ Each config prints `ok` when TLC gives the result the script expects, or `CHANGE
 | --- | --- | --- |
 | `NoOverlap.cfg` | 4 runs one after another from the first deploy on, 1 track with 2 releases, KV may fail | holds |
 | `Overlap.cfg` | 2 overlapping runs after the first deploy, 2 tracks with 1 release each, KV may fail | holds |
-| `OverlapFirstDeploy.cfg` | 2 overlapping runs while the store is still empty | NoSilentSkip broken: known finding 2 |
-| `NoDuplicate.cfg` | 3 runs one after another, 1 track with 2 releases, KV never fails | NoDuplicate broken: known finding 1 |
+| `OverlapFirstDeploy.cfg` | 2 overlapping runs while the store is still empty | NoSilentSkip broken: known finding 1 |
+| `NoDuplicate.cfg` | 3 runs one after another, 1 track with 2 releases, KV never fails | holds |
 
 ## Read a result
 
@@ -51,13 +51,14 @@ Move it forward only after you have read the covered code at the new commit, con
 | `src/worker.ts` `scheduled` | `CronStarts`: one cron run; `Overlap` says whether the next may start before it ends |
 | `src/sources/shared.ts` `pollEach`: `store.get`, `JSON.parse`, `kept` | `StateLoads`, `StateLoadFails` |
 | `src/sources/shared.ts` `pollEach`: `p.poll` throwing | `PlayListFails` |
-| `src/sources/shared.ts` `pollEach`: `if (... === 'ok') kept[p.id] = next` | end of `Delivered` |
+| `src/sources/shared.ts` `pollEach`: `fresh`, the messages not in the entry's `#sent` key | end of `PlayListed`; `kvSent` |
+| `src/sources/shared.ts` `pollEach`: `kept[p.id] = next` when every message settled, else `#sent` grows | end of `Delivered` |
 | `src/sources/shared.ts` `pollEach`: `json !== raw`, `store.put`, its `.catch` | `StateSaves`, `StateSaveFails` |
 | `src/sources/play.ts` `pollPlay`, `listReleases` | the `play-state` entries, one per `Tracks` element; `PlayListed` reads `google` |
 | `src/sources/play.ts` `playDiff`: baseline, `prev[key] === state`, `EVENTS` and `PUBLISHED` | `PlayListed`, `Eventful` |
-| `src/router.ts` `deliver`, `deliverOne`: the `'ok'` or `'retry'` outcome | `Delivered`: each message reached a target, needs a retry, or was given up on |
+| `src/router.ts` `deliver`, `deliverOne`: the `'ok'` or `'retry'` outcome of each message | `Delivered`: each message reached a target, needs a retry, or was given up on |
 
-Each step in the model is one stretch of code between two `await`s, because another cron run can interleave at every `await`. The one exception is `Delivered`, which covers all of `router.deliver`: its awaits between messages touch nothing that another run reads.
+Each step in the model is one stretch of code between two `await`s, because another cron run can interleave at every `await`. The one exception is `Delivered`, which covers every `router.deliverOne` call of one entry: its awaits between messages touch nothing that another run reads.
 
 When your change touches covered code:
 
@@ -74,20 +75,14 @@ When your change touches covered code:
 
 ## Not covered
 
-- The other pollers that use `pollEach`: `play-vitals` and `play-reviews` in `pollPlay`, and the App Store Connect poller (`pollAsc`). They share the save rule, so finding 1 applies to them, but their diffs (`vitalsDiff`, `playReviewsDiff`, `phasedDiff`, `unresolvedDiff`, `ascReviewsDiff`) are not modeled. Neither is a review that the API lists only after a newer one, which the reviews' high-water mark would skip.
+- The other pollers that use `pollEach`: `play-vitals` and `play-reviews` in `pollPlay`, and the App Store Connect poller (`pollAsc`). They share the save rule and its `#sent` key, but their diffs (`vitalsDiff`, `playReviewsDiff`, `phasedDiff`, `unresolvedDiff`, `ascReviewsDiff`) are not modeled. Neither is a review that the API lists only after a newer one, which the reviews' high-water mark would skip.
 - Webhook sources (EAS, App Store Connect, `/ingest`), signature checks, rendering, and target-level duplicates from `postJson` retrying a request that had landed.
 - Intermediate states that Google passes through between two polls. Polling can't see them, by design.
 - Liveness, such as "a change is eventually posted once targets recover". Only safety rules are checked.
 
-## Known findings at the sync commit
+## Known findings
 
-1. **NoDuplicate: one failing message re-posts the rest.** Runs don't overlap and KV works.
-   1. Two releases on one track change before a poll: 57 is approved and 58 is rejected.
-   2. `playDiff` returns two messages. `deliver` posts "approved" to Slack, Slack answers the "rejected" post with 503 twice, so `deliverOne` returns `'retry'` and `deliver` returns `'retry'`.
-   3. `pollEach` doesn't save the track's `next`, so the next run diffs against the old state and posts "approved" again, and keeps doing so on every run until "rejected" gets through.
-
-   The same holds for any `pollEach` entry with several messages, such as several new reviews or vitals issues in one poll. `deliverOne` avoids exactly this within one message, but `pollEach` saves per entry, not per message.
-2. **NoSilentSkip: overlapping runs on the first deploy swallow a change.** The store has no `play-state` yet.
+1. **NoSilentSkip: overlapping runs on the first deploy swallow a change.** The store has no `play-state` yet.
    1. Run B starts, loads the empty store, and waits on `tracks.releases.list`.
    2. Run A starts, loads the empty store, lists release 57 as in review, saves that as its baseline and posts nothing.
    3. Google approves 57.

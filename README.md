@@ -125,7 +125,7 @@ if (!res.ok) throw new Error(`ingest: ${res.status} ${await res.text()}`);
 
 - Google Play rejection reasons aren't in its API. They arrive by email.
 - If every target was down when an App Store Connect event arrived, resend it by hand from the webhook's delivery list in App Store Connect.
-- A cron run is capped at the Workers [subrequest limit](https://developers.cloudflare.com/workers/platform/limits/). It makes one per Play track and up to 6 more per app, one per message for each target, one for the Google token, and one to read each poller's state in KV and one to save it when it changed. Past the limit, requests fail and each run posts the same messages again.
+- A cron run is capped at the Workers [subrequest limit](https://developers.cloudflare.com/workers/platform/limits/). It makes one per Play track and up to 6 more per app, one per message for each target, one for the Google token, and one to read each poller's state in KV and one to save it when it changed. Past the limit, requests fail, and the messages that reached no target go out on a later run.
 
 ## License
 

@@ -28,13 +28,18 @@ Moves == {<<"absent", "inReview">>, <<"inReview", "approved">>, <<"inReview", "r
 
 Entry == [Releases -> States]
 NoState == [t \in Tracks |-> None]
+Msg == Releases \X States
+NoneSent == [t \in Tracks |-> {}]
 
 VARIABLES
   google,    \* what tracks.releases.list returns now
   kv,        \* the `play-state` KV value: one JSON object for every track
+  kvSent,    \* the same KV value's `${id}#sent` keys: per track, the messages of its pending change already settled
   pc,        \* each run's place in pollEach
   read,      \* pollEach's `state`: the KV value as this run loaded it
+  readSent,  \* the `#sent` keys of `state`
   kept,      \* pollEach's `kept`: what this run will save
+  keptSent,  \* the `#sent` keys of `kept`
   idx,       \* index into TrackOrder of the poll this run is on
   polled,    \* playDiff's `next` for the current poll
   msgs,      \* playDiff's `messages` for the current poll, as <<release, state>> pairs
@@ -43,16 +48,19 @@ VARIABLES
   posts,     \* [track][release][state]: times a message reached a target, capped at 2
   baseline   \* [track][release]: states a first-poll baseline saved while the store had no entry for the track
 
-locals == <<read, kept, idx, polled, msgs>>
+locals == <<read, readSent, kept, keptSent, idx, polled, msgs>>
 ghosts == <<handled, posts, baseline>>
-vars == <<google, kv, pc, locals, ghosts>>
+vars == <<google, kv, kvSent, pc, locals, ghosts>>
 
 Init ==
   /\ google \in [Tracks -> [Releases -> {"absent", "inReview"}]]
   /\ kv = IF FirstDeploy THEN NoState ELSE google
+  /\ kvSent = NoneSent
   /\ pc = [r \in Runs |-> "idle"]
   /\ read = [r \in Runs |-> NoState]
+  /\ readSent = [r \in Runs |-> NoneSent]
   /\ kept = read
+  /\ keptSent = readSent
   /\ idx = [r \in Runs |-> 1]
   /\ polled = [r \in Runs |-> None]
   /\ msgs = [r \in Runs |-> {}]
@@ -65,6 +73,8 @@ Finish(r) ==
   /\ pc' = [pc EXCEPT ![r] = "done"]
   /\ read' = [read EXCEPT ![r] = NoState]
   /\ kept' = [kept EXCEPT ![r] = NoState]
+  /\ readSent' = [readSent EXCEPT ![r] = NoneSent]
+  /\ keptSent' = [keptSent EXCEPT ![r] = NoneSent]
   /\ idx' = [idx EXCEPT ![r] = 1]
 
 \* Google moves a release on, at any time.
@@ -72,7 +82,7 @@ GoogleMovesRelease ==
   \E t \in Tracks, x \in Releases, s \in States :
     /\ <<google[t][x], s>> \in Moves
     /\ google' = [google EXCEPT ![t][x] = s]
-    /\ UNCHANGED <<kv, pc, locals, ghosts>>
+    /\ UNCHANGED <<kv, kvSent, pc, locals, ghosts>>
 
 \* worker.ts scheduled fires a cron run. Runs start in order.
 CronStarts(r) ==
@@ -80,22 +90,24 @@ CronStarts(r) ==
   /\ r > 1 => pc[r - 1] # "idle"
   /\ Overlap \/ \A q \in Runs : pc[q] \in {"idle", "done"}
   /\ pc' = [pc EXCEPT ![r] = "load"]
-  /\ UNCHANGED <<google, kv, locals, ghosts>>
+  /\ UNCHANGED <<google, kv, kvSent, locals, ghosts>>
 
 \* pollEach: `raw = await store.get(key)`, then `kept` starts as the loaded state.
 StateLoads(r) ==
   /\ pc[r] = "load"
   /\ read' = [read EXCEPT ![r] = kv]
   /\ kept' = [kept EXCEPT ![r] = kv]
+  /\ readSent' = [readSent EXCEPT ![r] = kvSent]
+  /\ keptSent' = [keptSent EXCEPT ![r] = kvSent]
   /\ pc' = [pc EXCEPT ![r] = "poll"]
-  /\ UNCHANGED <<google, kv, idx, polled, msgs, ghosts>>
+  /\ UNCHANGED <<google, kv, kvSent, idx, polled, msgs, ghosts>>
 
 \* pollEach: store.get throws, so the run logs and returns without saving.
 StateLoadFails(r) ==
   /\ StoreFails
   /\ pc[r] = "load"
   /\ Finish(r)
-  /\ UNCHANGED <<google, kv, polled, msgs, ghosts>>
+  /\ UNCHANGED <<google, kv, kvSent, polled, msgs, ghosts>>
 
 \* pollEach: `await p.poll(state[p.id])` = listReleases, then playDiff against the loaded state.
 \* playDiff: no message on the first poll (prev undefined), nor for a state equal to prev's, nor for a state without an event.
@@ -107,22 +119,22 @@ PlayListed(r) ==
      IN /\ polled' = [polled EXCEPT ![r] = google[t]]
         /\ msgs' = [msgs EXCEPT ![r] =
              IF prev = None THEN {}
-             ELSE {<<x, google[t][x]>> : x \in {y \in Releases : google[t][y] \in Eventful /\ google[t][y] # prev[y]}}]
+             ELSE {<<x, google[t][x]>> : x \in {y \in Releases : google[t][y] \in Eventful /\ google[t][y] # prev[y]}}
+                  \ readSent[r][t]]
   /\ pc' = [pc EXCEPT ![r] = "deliver"]
-  /\ UNCHANGED <<google, kv, read, kept, idx, ghosts>>
+  /\ UNCHANGED <<google, kv, kvSent, read, readSent, kept, keptSent, idx, ghosts>>
 
 \* pollEach: the poll throws (Play API error, timeout). Logged; `kept` keeps the loaded entry.
 PlayListFails(r) ==
   /\ pc[r] = "poll"
   /\ idx[r] <= NTracks
   /\ idx' = [idx EXCEPT ![r] = idx[r] + 1]
-  /\ UNCHANGED <<google, kv, pc, read, kept, polled, msgs, ghosts>>
+  /\ UNCHANGED <<google, kv, kvSent, pc, read, readSent, kept, keptSent, polled, msgs, ghosts>>
 
-\* router.ts deliver: each message, one at a time, through deliverOne, which gives one of
+\* pollEach sends each message, one at a time, through router.ts deliverOne, which gives one of
 \*   "reached": some target got it ('ok'),
 \*   "retry":   no target got it and one failed transiently ('retry'),
 \*   "dropped": no target got it and none would on a resend: no route, 4xx, render error ('ok').
-\* deliver is 'retry' when any message was. pollEach: `if (... === 'ok') kept[p.id] = next`.
 \* One step: the awaits between messages touch no state that another run reads.
 Delivered(r) ==
   /\ pc[r] = "deliver"
@@ -133,24 +145,28 @@ Delivered(r) ==
        IN /\ handled' = [handled EXCEPT ![t] = [x \in Releases |-> handled[t][x] \cup {s \in States : sent(x, s)}]]
           /\ posts' = [posts EXCEPT ![t] = [x \in Releases |-> [s \in States |->
                IF got(x, s) /\ posts[t][x][s] < 2 THEN posts[t][x][s] + 1 ELSE posts[t][x][s]]]]
-          /\ kept' = IF \E m \in msgs[r] : out[m] = "retry" THEN kept
-                     ELSE [kept EXCEPT ![r][t] = polled[r]]
+          /\ IF \E m \in msgs[r] : out[m] = "retry"
+             THEN /\ keptSent' = [keptSent EXCEPT ![r][t] = @ \cup {m \in msgs[r] : out[m] # "retry"}]
+                  /\ UNCHANGED kept
+             ELSE /\ kept' = [kept EXCEPT ![r][t] = polled[r]]
+                  /\ keptSent' = [keptSent EXCEPT ![r][t] = {}]
   /\ idx' = [idx EXCEPT ![r] = idx[r] + 1]
   /\ polled' = [polled EXCEPT ![r] = None]
   /\ msgs' = [msgs EXCEPT ![r] = {}]
   /\ pc' = [pc EXCEPT ![r] = "poll"]
-  /\ UNCHANGED <<google, kv, read, baseline>>
+  /\ UNCHANGED <<google, kv, kvSent, read, readSent, baseline>>
 
 \* pollEach: `if (json !== raw) await store.put(key, json)`: the whole object, last writer wins.
 StateSaves(r) ==
   /\ pc[r] = "poll"
   /\ idx[r] > NTracks
-  /\ IF kept[r] # read[r]
+  /\ IF kept[r] # read[r] \/ keptSent[r] # readSent[r]
      THEN /\ kv' = kept[r]
+          /\ kvSent' = keptSent[r]
           /\ baseline' = [t \in Tracks |-> [x \in Releases |->
                baseline[t][x] \cup (IF read[r][t] = None /\ kept[r][t] # None /\ kv[t] = None
                                     THEN {kept[r][t][x]} ELSE {})]]
-     ELSE UNCHANGED <<kv, baseline>>
+     ELSE UNCHANGED <<kv, kvSent, baseline>>
   /\ Finish(r)
   /\ UNCHANGED <<google, polled, msgs, handled, posts>>
 
@@ -159,9 +175,9 @@ StateSaveFails(r) ==
   /\ StoreFails
   /\ pc[r] = "poll"
   /\ idx[r] > NTracks
-  /\ kept[r] # read[r]
+  /\ kept[r] # read[r] \/ keptSent[r] # readSent[r]
   /\ Finish(r)
-  /\ UNCHANGED <<google, kv, polled, msgs, ghosts>>
+  /\ UNCHANGED <<google, kv, kvSent, polled, msgs, ghosts>>
 
 \* Every cron run has ended. Not a deadlock.
 AllRunsDone ==
@@ -178,6 +194,7 @@ Spec == Init /\ [][Next]_vars
 
 TypeOK ==
   /\ kv \in [Tracks -> Entry \cup {None}]
+  /\ kvSent \in [Tracks -> SUBSET Msg]
   /\ pc \in [Runs -> {"idle", "load", "poll", "deliver", "done"}]
 
 (* Rule 1, nothing is skipped silently. Once the store records a release state, later polls

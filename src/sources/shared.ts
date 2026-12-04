@@ -42,10 +42,11 @@ interface Poll<S> {
 }
 
 /**
- * Runs each poll against its entry in the JSON object stored under `key`. An entry is saved only once a target got its
- * messages, so the next run sends them again. Skips the run when the state can't be loaded.
+ * Runs each poll against its entry in the JSON object stored under `key`. An entry is saved only once none of its
+ * messages needs a resend. Until then the next run polls the old entry again and sends only the messages that still
+ * need it. Skips the run when the state can't be loaded.
  */
-export async function pollEach<S>(store: StateStore, key: string, router: Router, polls: Poll<S>[]) {
+export async function pollEach<S>(store: StateStore, key: string, router: Pick<Router, 'deliverOne'>, polls: Poll<S>[]) {
   let raw: string | null;
   try {
     raw = await store.get(key);
@@ -53,18 +54,26 @@ export async function pollEach<S>(store: StateStore, key: string, router: Router
     // Not "no state": the save below would overwrite good state with a baseline.
     return log('error', 'could not load poller state, skipping this poll', { key, err: String(err) });
   }
-  let state: Record<string, S>;
+  let state: Record<string, unknown>;
   try {
-    state = JSON.parse(raw ?? '{}') as Record<string, S>;
+    state = JSON.parse(raw ?? '{}') as Record<string, unknown>;
   } catch {
     return log('error', 'stored poller state is not JSON (fix or delete the key), skipping this poll', { key });
   }
-  const kept: Record<string, S> = {};
+  const kept: Record<string, unknown> = {};
   for (const p of polls) {
-    if (state[p.id] !== undefined) kept[p.id] = state[p.id];
+    const prev = state[p.id] as S | undefined;
+    const sent = (state[sentKey(p.id)] as string[] | undefined) ?? [];
+    if (prev !== undefined) kept[p.id] = prev;
+    if (sent.length) kept[sentKey(p.id)] = sent;
     try {
-      const { next, messages } = await p.poll(state[p.id]);
-      if ((await router.deliver(messages)) === 'ok') kept[p.id] = next;
+      const { next, messages } = await p.poll(prev);
+      const fresh = messages.filter((m) => !sent.includes(m.id));
+      const settled = await settledIds(router, fresh);
+      if (settled.length === fresh.length) {
+        kept[p.id] = next;
+        delete kept[sentKey(p.id)];
+      } else if (settled.length) kept[sentKey(p.id)] = [...sent, ...settled];
     } catch (err) {
       log('error', 'poll failed', { key, id: p.id, err: errText(err) });
     }
@@ -72,6 +81,14 @@ export async function pollEach<S>(store: StateStore, key: string, router: Router
   const json = JSON.stringify(kept);
   // KV's free plan allows 1,000 writes a day: write only on a change.
   if (json !== (raw ?? '{}')) await store.put(key, json).catch((err) => log('error', 'could not save poller state', { key, err: String(err) }));
+}
+
+const sentKey = (id: string) => `${id}#sent`;
+
+async function settledIds(router: Pick<Router, 'deliverOne'>, msgs: Message[]) {
+  const ids: string[] = [];
+  for (const m of msgs) if ((await router.deliverOne(m)) === 'ok') ids.push(m.id);
+  return ids;
 }
 
 /** A store review. Its severity follows the rating, so a route's `minSeverity: warning` keeps 1 and 2 stars only. */

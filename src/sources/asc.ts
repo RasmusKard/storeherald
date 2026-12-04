@@ -301,7 +301,7 @@ export function unresolvedDiff(prev: string[] | undefined, r: UnresolvedSubmissi
 }
 
 /** One poll of the App Store Connect API for every app with ConfigAsc.appId. */
-export async function pollAsc(cfg: Pick<Config, 'ascApi' | 'apps'>, router: Router, store: StateStore | undefined) {
+export async function pollAsc(cfg: Pick<Config, 'ascApi' | 'apps'>, router: Pick<Router, 'deliverOne'>, store: StateStore | undefined) {
   const api = cfg.ascApi;
   const apps = [...cfg.apps.values()].filter((a) => a.asc?.appId);
   if (!api || !apps.length) return;

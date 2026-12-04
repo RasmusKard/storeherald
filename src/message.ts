@@ -3,7 +3,7 @@ export type Severity = (typeof SEVERITIES)[number];
 
 /** All text is plain text. Targets escape it for their own markup. */
 export interface Message {
-  id: string; // log correlation only (logged as msgId), not a dedup key
+  id: string; // A polled message's id names its event: pollEach won't resend an id a target got
   type: string; // 'build.failed', 'appreview.rejected', ... (routing)
   source: string; // display name: 'EAS', 'App Store Connect', 'Google Play'
   severity: Severity;
