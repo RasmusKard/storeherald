@@ -24,3 +24,18 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm run check
       - run: pnpm test
+
+  model:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # check.sh diffs the covered code against the model's sync commit
+      - uses: actions/cache@v6.1.0
+        with:
+          path: node_modules/.cache/verify-poll-delivery/tla2tools-*.jar
+          key: tla2tools-${{ hashFiles('.claude/skills/verify-poll-delivery/check.sh') }}
+      - run: .claude/skills/verify-poll-delivery/check.sh
