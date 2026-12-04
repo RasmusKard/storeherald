@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # check.sh diffs the covered code against the model's sync commit
+          fetch-depth: 0
       - uses: actions/cache@v6.1.0
         with:
           path: node_modules/.cache/verify-poll-delivery/tla2tools-*.jar
