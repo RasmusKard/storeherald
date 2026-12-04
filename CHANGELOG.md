@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.3](https://github.com/RasmusKard/storeherald/compare/v2.2.2...v2.2.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* Resend only undelivered poll messages ([#41](https://github.com/RasmusKard/storeherald/issues/41)) ([8743306](https://github.com/RasmusKard/storeherald/commit/8743306436c1df08e42ab7fd7599cd2f78b6fce4))
+
 ## [2.2.2](https://github.com/RasmusKard/storeherald/compare/v2.2.1...v2.2.2) (2026-11-28)
 
 
