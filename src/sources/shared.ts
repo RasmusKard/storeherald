@@ -69,8 +69,7 @@ export async function pollEach<S>(store: StateStore, key: string, router: Pick<R
     try {
       const { next, messages } = await p.poll(prev);
       const fresh = messages.filter((m) => !sent.includes(m.id));
-      const settled: string[] = [];
-      for (const m of fresh) if ((await router.deliverOne(m)) === 'ok') settled.push(m.id);
+      const settled = await settledIds(router, fresh);
       if (settled.length === fresh.length) {
         kept[p.id] = next;
         delete kept[sentKey(p.id)];
@@ -85,6 +84,12 @@ export async function pollEach<S>(store: StateStore, key: string, router: Pick<R
 }
 
 const sentKey = (id: string) => `${id}#sent`;
+
+async function settledIds(router: Pick<Router, 'deliverOne'>, msgs: Message[]) {
+  const ids: string[] = [];
+  for (const m of msgs) if ((await router.deliverOne(m)) === 'ok') ids.push(m.id);
+  return ids;
+}
 
 /** A store review. Its severity follows the rating, so a route's `minSeverity: warning` keeps 1 and 2 stars only. */
 export function reviewMessage(app: AppConfig, r: {
