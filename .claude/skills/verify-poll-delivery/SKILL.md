@@ -42,7 +42,7 @@ When a result is `CHANGED`:
 
 ## Keep it in step with the code
 
-Sync commit: `857098cf10a3ae4119fddb1c6908863352adc30b`
+Sync commit: `8743306436c1df08e42ab7fd7599cd2f78b6fce4`
 
 Move it forward only after you have read the covered code at the new commit, confirmed that each action below still describes it, and run `check.sh` with the expected results.
 
