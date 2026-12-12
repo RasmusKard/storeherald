@@ -32,7 +32,7 @@ Each config prints `ok` when TLC gives the result the script expects, or `CHANGE
 
 ## Read a result
 
-Read every result with `/pstack:statechart` on `PollDelivery.tla` and the config. For a broken rule, it tells the shortest path to the break in plain words. For a rule that holds, it draws how a run moves between states. The raw trace is in the config's `.out` file. Each state names its action, such as `<Delivered line …>`.
+Read the checker's own output for every result. For a broken rule, state the shortest path to the break in plain words. The raw trace is in the config's `.out` file. Each state names its action, such as `<Delivered line …>`.
 
 When a result is `CHANGED`:
 
